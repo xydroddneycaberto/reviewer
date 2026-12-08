@@ -16,7 +16,15 @@ export async function invoke(body) {
   const { data, error } = await supabase.functions.invoke("generate-quiz", { body });
   if (error) {
     let msg = error.message;
-    try { const j = await error.context.json(); msg = j.message || msg; } catch {}
+    try {
+      const j = await error.context.json();
+      msg = j.message || msg;
+      if (j.diagnostics) {
+        const d = j.diagnostics;
+        const reasons = Object.entries(d.reasons || {}).map(([name, count]) => `${name}: ${count}`).join(", ");
+        msg += ` [Diagnostics: returned ${d.returned ?? 0}, rejected ${d.rejected ?? 0}${d.parse_failed ? ", response parsing failed" : ""}${reasons ? `; ${reasons}` : ""}]`;
+      }
+    } catch {}
     throw new Error(msg);
   }
   return data;
