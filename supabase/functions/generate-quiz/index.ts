@@ -110,7 +110,13 @@ Deno.serve(async (req) => {
     if (res.status !== 200) continue;
     const items = parseModelJson(res.text);
     if (!items) { rejected += perBatch; continue; }
-    const ok = items.filter((it) => { const why = flash ? validateCard(it, { refs: b.refs }) : validateQuestion(it, { types, refs: b.refs, sourceText: b.text }); if (why) rejected++; return !why; }).map((it) => (flash ? cleanCard(it) : cleanQuestion(it, difficulty === "mixed" ? "medium" : difficulty)));
+    const rejectionReasons: Record<string, number> = {};
+    const ok = items.filter((it) => {
+      const why = flash ? validateCard(it, { refs: b.refs }) : validateQuestion(it, { types, refs: b.refs, sourceText: b.text });
+      if (why) { rejected++; rejectionReasons[why] = (rejectionReasons[why] ?? 0) + 1; }
+      return !why;
+    }).map((it) => (flash ? cleanCard(it) : cleanQuestion(it, difficulty === "mixed" ? "medium" : difficulty, b.refs)));
+    if (rejected) console.warn("Question validation rejected output", { reasons: rejectionReasons, returned: items.length, accepted: ok.length, refs: [...b.refs] });
     good = good.concat(dedupe(ok, seen, flash ? (c: any) => c.front : undefined));
   }
   if (!good.length) {
