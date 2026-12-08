@@ -87,11 +87,14 @@ Deno.serve(async (req) => {
   if (se || !secs?.length) return json({ error: "no_content", message: "No extracted text found for this material or range." }, 404);
 
   const batches: { text: string; refs: Set<string> }[] = [];
+  let contentTruncated = false;
   for (const s of secs) {
-    const piece = `[${s.section_ref}]\n${s.content}\n\n`, last = batches[batches.length - 1];
+    const sectionText = String(s.content ?? "");
+    if (sectionText.length > MAX_CHARS) contentTruncated = true;
+    const piece = `[${s.section_ref}]\n${sectionText.slice(0, MAX_CHARS)}\n\n`, last = batches[batches.length - 1];
     if (last && last.text.length + piece.length <= MAX_CHARS) { last.text += piece; last.refs.add(s.section_ref); } else batches.push({ text: piece, refs: new Set([s.section_ref]) });
   }
-  const truncated = batches.length > MAX_BATCHES; batches.length = Math.min(batches.length, MAX_BATCHES);
+  const truncated = contentTruncated || batches.length > MAX_BATCHES; batches.length = Math.min(batches.length, MAX_BATCHES);
   const inputChars = batches.reduce((a, b) => a + b.text.length, 0);
 
   const { data: log } = await admin.from("ai_usage_logs").insert({ user_id: u.user.id, material_id: body.material_id, requested: count, input_chars: inputChars }).select("id").single();
