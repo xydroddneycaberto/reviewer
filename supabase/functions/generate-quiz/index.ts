@@ -6,7 +6,7 @@ const cors = { "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") ?? 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 // OpenRouter's free router selects an available free chat model automatically.
 const MODEL = Deno.env.get("OPENROUTER_MODEL") ?? "openrouter/free";
-const DAILY_LIMIT = Number(Deno.env.get("AI_DAILY_LIMIT") ?? 25), MIN_GAP_MS = 5000, MAX_CHARS = 24000, MAX_BATCHES = 3, TIMEOUT_MS = 40000;
+const DAILY_LIMIT = Number(Deno.env.get("AI_DAILY_LIMIT") ?? 25), MIN_GAP_MS = 5000, MAX_CHARS = 10000, MAX_BATCHES = 1, TIMEOUT_MS = 65000;
 
 async function callOpenRouter(key: string, model: string, prompt: string) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
@@ -14,7 +14,7 @@ async function callOpenRouter(key: string, model: string, prompt: string) {
     const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST", signal: ctl.signal,
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key, "HTTP-Referer": "https://mika.reviewer-a5d.workers.dev", "X-Title": "Mika AI Reviewer" },
-      body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.3, max_completion_tokens: 8192 }),
+      body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.3, max_completion_tokens: 4096 }),
     });
     if (!r.ok) {
       const raw = await r.text();
