@@ -9,6 +9,7 @@ let sharedCards = [];
 let sharedContext = null;
 let generationPending = false;
 let generationError = "";
+let generationProgress = "";
 let activeRefresh = null;
 
 export async function invoke(body) {
@@ -40,7 +41,7 @@ export async function generatePage(view) {
   view.innerHTML = `<h1>Generate questions</h1>
   <section class="panel"><form id="gf"><div class="row2">
     <div><label for="mat">Material</label><select id="mat">${mats.map((m) => `<option value="${m.id}">${esc(m.title)}</option>`).join("")}</select></div>
-    <div><label for="cnt">Number of questions (1-20)</label><input id="cnt" type="number" min="1" max="20" value="5"></div>
+    <div><label for="cnt">Number of questions (1-100)</label><div class="row2"><select id="preset" aria-label="Exam size preset"><option value="">Custom</option><option value="20">20 questions</option><option value="50">50 questions</option><option value="100">100 questions</option></select><input id="cnt" type="number" min="1" max="100" value="20" aria-label="Custom question count"></div></div>
     <div><label for="dif">Difficulty</label><select id="dif"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option><option value="mixed">Mixed</option></select></div></div>
     <div class="row2"><div><label for="from">From section</label><select id="from"></select></div><div><label for="to">To section</label><select id="to"></select></div></div>
     <fieldset><legend>Question types</legend><div class="types">${Object.entries(TYPE_LABELS).map(([k, l]) => `<label class="chk"><input type="checkbox" name="t" value="${k}" ${k === "multiple_choice" ? "checked" : ""}> ${l}</label>`).join("")}</div></fieldset>
@@ -55,6 +56,8 @@ export async function generatePage(view) {
     $("#from").innerHTML = opts; $("#to").innerHTML = opts; $("#to").value = String(secs.length - 1);
   };
   $("#mat").addEventListener("change", loadSecs); await loadSecs();
+  $("#preset").addEventListener("change", () => { if ($("#preset").value) $("#cnt").value = $("#preset").value; });
+  $("#cnt").addEventListener("input", () => { if ($("#preset").value !== $("#cnt").value) $("#preset").value = ""; });
   const range = () => { const a = +$("#from").value, b = +$("#to").value; return a === 0 && b === secs.length - 1 ? undefined : secs.slice(Math.min(a, b), Math.max(a, b) + 1).map((s) => s.id); };
   const draw = () => {
     const n = cards.filter((c) => c.approved).length;
@@ -65,29 +68,53 @@ export async function generatePage(view) {
     if (!view.isConnected) return;
     cards = sharedCards; ctx = sharedContext;
     $("#go").disabled = generationPending;
-    $("#gs").textContent = generationPending ? "Generating… this can take up to a minute" : "";
+    $("#gs").textContent = generationPending ? generationProgress || "Preparing exam…" : "";
     if (generationError) { $("#gm").textContent = generationError; generationError = ""; }
     draw();
   };
   window.addEventListener("reviewer:quiz-updated", activeRefresh);
   draw();
   $("#go").disabled = generationPending;
-  $("#gs").textContent = generationPending ? "Generating… this can take up to a minute" : "";
+  $("#gs").textContent = generationPending ? generationProgress || "Preparing exam…" : "";
   $("#gf").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (generationPending) return;
     const types = [...view.querySelectorAll("input[name=t]:checked")].map((x) => x.value), m = $("#gm"); m.textContent = "";
     if (!types.length) { m.textContent = "Choose at least one question type."; return; }
-    const count = Number($("#cnt").value); if (!(count >= 1 && count <= 20)) { m.textContent = "Enter a number from 1 to 20."; return; }
+    const count = Number($("#cnt").value); if (!(count >= 1 && count <= 100)) { m.textContent = "Enter a number from 1 to 100."; return; }
     ctx = { material_id: $("#mat").value, types, difficulty: $("#dif").value, section_ids: range() };
     sharedContext = ctx; generationPending = true; generationError = "";
-    $("#go").disabled = true; $("#gs").textContent = "Generating… this can take up to a minute";
+    $("#go").disabled = true;
     try {
-      const d = await invoke({ ...ctx, count });
-      sharedCards.push(...d.questions.map(toCard));
-      toast(`${d.meta.returned} of ${d.meta.requested} questions ready for review${d.meta.truncated ? ". The material was long, so only the first part was used. Narrow the range to cover the rest." : ""}. ${d.meta.usage.used}/${d.meta.usage.limit} AI requests used today.`, "success", 8000);
+      const selected = range();
+      const selectedSecs = selected ? secs.filter((x) => selected.includes(x.id)) : secs;
+      const batchCount = Math.ceil(count / 20);
+      const groups = Array.from({ length: batchCount }, (_, i) => selectedSecs.length
+        ? selectedSecs.slice(Math.floor(i * selectedSecs.length / batchCount), Math.floor((i + 1) * selectedSecs.length / batchCount))
+        : []);
+      const seen = new Set(sharedCards.map((c) => String(c.prompt || "").toLowerCase().replace(/[^\\p{L}\\p{N} ]/gu, " ").replace(/\\s+/g, " ").trim()));
+      let totalAdded = 0, lastUsage = null, truncated = false;
+      for (let i = 0; i < batchCount; i++) {
+        const target = Math.min(20, count - i * 20);
+        generationProgress = `Generating batch ${i + 1}/${batchCount} · ${Math.min(count, i * 20)}/${count} questions ready`;
+        window.dispatchEvent(new Event("reviewer:quiz-updated"));
+        if (i > 0) await new Promise((resolve) => setTimeout(resolve, 5200));
+        const batchCtx = { ...ctx, section_ids: groups[i].length ? groups[i].map((x) => x.id) : ctx.section_ids };
+        const d = await invoke({ ...batchCtx, count: target, variation: i + 1 });
+        lastUsage = d.meta.usage; truncated ||= d.meta.truncated;
+        const fresh = d.questions.map(toCard).filter((c) => {
+          const k = String(c.prompt || "").toLowerCase().replace(/[^\\p{L}\\p{N} ]/gu, " ").replace(/\\s+/g, " ").trim();
+          if (!k || seen.has(k)) return false;
+          seen.add(k); return true;
+        });
+        sharedCards.push(...fresh); cards = sharedCards; totalAdded += fresh.length;
+        generationProgress = `Generating batch ${i + 1}/${batchCount} · ${Math.min(count, (i + 1) * 20)}/${count} questions requested, ${totalAdded} unique ready`;
+        window.dispatchEvent(new Event("reviewer:quiz-updated"));
+      }
+      const short = Math.max(0, count - totalAdded);
+      toast(`${totalAdded} of ${count} questions ready for review${short ? `. ${short} questions could not be generated; you can generate another set for the remaining topics.` : ""}${truncated ? ". Some long sections were clipped by the AI input limit." : ""}. ${lastUsage ? `${lastUsage.used}/${lastUsage.limit} AI requests used today.` : ""}`, short ? "error" : "success", 9000);
     } catch (err) { generationError = err.message || "Question generation failed."; }
-    finally { generationPending = false; window.dispatchEvent(new Event("reviewer:quiz-updated")); }
+    finally { generationPending = false; generationProgress = ""; window.dispatchEvent(new Event("reviewer:quiz-updated")); }
   });
   const rev = $("#rev");
   rev.addEventListener("input", (e) => {
