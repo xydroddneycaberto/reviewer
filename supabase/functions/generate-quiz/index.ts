@@ -42,7 +42,20 @@ Deno.serve(async (req) => {
   const key = Deno.env.get("GEMINI_API_KEY");
   if (!key) return json({ error: "not_configured", message: "The AI key is not set on the server yet." }, 500);
   const url = Deno.env.get("SUPABASE_URL")!;
-  const userClient = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
+  // Support both legacy JWT-based keys and the newer named API-key environment variables.
+  const readKey = (legacyName: string, collectionName: string) => {
+    const legacy = Deno.env.get(legacyName);
+    if (legacy) return legacy;
+    const raw = Deno.env.get(collectionName);
+    if (!raw) return "";
+    try { return JSON.parse(raw)?.default ?? ""; } catch { return ""; }
+  };
+  const publishableKey = readKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS");
+  const secretKey = readKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS");
+  if (!publishableKey || !secretKey) {
+    return json({ error: "not_configured", message: "Supabase server keys are missing. Check the Edge Function secrets and default API keys." }, 500);
+  }
+  const userClient = createClient(url, publishableKey, { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
   const { data: u, error: ue } = await userClient.auth.getUser();
   if (ue || !u.user) return json({ error: "unauthorized", message: "Sign in again to use AI generation." }, 401);
 
@@ -52,7 +65,7 @@ Deno.serve(async (req) => {
   const flash = body.output === "flashcards";
   if (!(count >= 1 && count <= 20) || (!flash && (!types.length || !difficulty)) || typeof body.material_id !== "string") return json({ error: "bad_request", message: "Choose a material, 1-20 questions, a difficulty and at least one type." }, 400);
 
-  const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const admin = createClient(url, secretKey);
   const { data: logs } = await admin.from("ai_usage_logs").select("created_at").eq("user_id", u.user.id).gte("created_at", new Date(Date.now() - 864e5).toISOString()).order("created_at", { ascending: false });
   const used = logs?.length ?? 0;
   if (used >= DAILY_LIMIT) return json({ error: "limit_reached", message: `You have used your ${DAILY_LIMIT} AI requests for the last 24 hours. Try again later or add questions manually.` }, 429);
