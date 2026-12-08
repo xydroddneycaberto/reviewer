@@ -4,6 +4,13 @@ import { TYPE_LABELS, hash, problem } from "./question-utils.js";
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
 
+// Keep generated questions and the active request alive while the SPA changes tabs.
+let sharedCards = [];
+let sharedContext = null;
+let generationPending = false;
+let generationError = "";
+let activeRefresh = null;
+
 export async function invoke(body) {
   const { data, error } = await supabase.functions.invoke("generate-quiz", { body });
   if (error) {
@@ -29,7 +36,7 @@ export async function generatePage(view) {
   view.innerHTML = `<h1>Generate questions</h1>${loading("Loading your materials")}`;
   const mats = must(await supabase.from("study_materials").select("id,title,subject_id,topic_id").eq("extract_status", "done").order("created_at", { ascending: false }));
   if (!mats.length) { view.innerHTML = `<h1>Generate questions</h1><p class="empty">You need a material with extracted text first. <a href="#/materials">Upload one</a>.</p>`; return; }
-  let cards = [], ctx = null;
+  let cards = sharedCards, ctx = sharedContext;
   view.innerHTML = `<h1>Generate questions</h1>
   <section class="panel"><form id="gf"><div class="row2">
     <div><label for="mat">Material</label><select id="mat">${mats.map((m) => `<option value="${m.id}">${esc(m.title)}</option>`).join("")}</select></div>
@@ -38,7 +45,7 @@ export async function generatePage(view) {
     <div class="row2"><div><label for="from">From section</label><select id="from"></select></div><div><label for="to">To section</label><select id="to"></select></div></div>
     <fieldset><legend>Question types</legend><div class="types">${Object.entries(TYPE_LABELS).map(([k, l]) => `<label class="chk"><input type="checkbox" name="t" value="${k}" ${k === "multiple_choice" ? "checked" : ""}> ${l}</label>`).join("")}</div></fieldset>
     <p class="err" role="alert" id="gm"></p><button class="btn primary" id="go" type="submit">Generate</button> <span id="gs" role="status"></span></form>
-    <p class="empty">AI questions are drawn from your material only and nothing is saved until you approve it. Each request counts toward your daily limit and Gemini's free-tier quota.</p></section>
+    <p class="empty">AI questions are drawn from your material only and nothing is saved until you approve it. Each request counts toward your daily AI limit and the selected provider's limits.</p></section>
   <section id="rev"></section>`;
   const $ = (s) => view.querySelector(s);
   let secs = [];
@@ -53,19 +60,33 @@ export async function generatePage(view) {
     const n = cards.filter((c) => c.approved).length;
     $("#rev").innerHTML = !cards.length ? "" : `<h2>Review (${cards.length})</h2>${cards.map(cardHtml).join("")}<div class="panel"><button class="btn primary" id="save" ${n ? "" : "disabled"}>Save ${n} approved</button> <span class="empty">Unapproved questions are not saved.</span></div>`;
   };
+  if (activeRefresh) window.removeEventListener("reviewer:quiz-updated", activeRefresh);
+  activeRefresh = () => {
+    if (!view.isConnected) return;
+    cards = sharedCards; ctx = sharedContext;
+    $("#go").disabled = generationPending;
+    $("#gs").textContent = generationPending ? "Generating… this can take up to a minute" : "";
+    if (generationError) { $("#gm").textContent = generationError; generationError = ""; }
+    draw();
+  };
+  window.addEventListener("reviewer:quiz-updated", activeRefresh);
+  draw();
+  $("#go").disabled = generationPending;
+  $("#gs").textContent = generationPending ? "Generating… this can take up to a minute" : "";
   $("#gf").addEventListener("submit", async (e) => {
     e.preventDefault();
     const types = [...view.querySelectorAll("input[name=t]:checked")].map((x) => x.value), m = $("#gm"); m.textContent = "";
     if (!types.length) { m.textContent = "Choose at least one question type."; return; }
     const count = Number($("#cnt").value); if (!(count >= 1 && count <= 20)) { m.textContent = "Enter a number from 1 to 20."; return; }
     ctx = { material_id: $("#mat").value, types, difficulty: $("#dif").value, section_ids: range() };
+    sharedContext = ctx; generationPending = true; generationError = "";
     $("#go").disabled = true; $("#gs").textContent = "Generating… this can take up to a minute";
     try {
       const d = await invoke({ ...ctx, count });
-      cards = cards.concat(d.questions.map(toCard)); draw();
+      sharedCards.push(...d.questions.map(toCard));
       toast(`${d.meta.returned} of ${d.meta.requested} questions ready for review${d.meta.truncated ? ". The material was long, so only the first part was used. Narrow the range to cover the rest." : ""}. ${d.meta.usage.used}/${d.meta.usage.limit} AI requests used today.`, "success", 8000);
-    } catch (err) { m.textContent = err.message; }
-    $("#go").disabled = false; $("#gs").textContent = "";
+    } catch (err) { generationError = err.message || "Question generation failed."; }
+    finally { generationPending = false; window.dispatchEvent(new Event("reviewer:quiz-updated")); }
   });
   const rev = $("#rev");
   rev.addEventListener("input", (e) => {
@@ -108,7 +129,7 @@ export async function generatePage(view) {
       } catch (err) { failed++; c.err = `Save failed: ${err.message}`; }
     }
     if (!saved) await supabase.from("question_sets").delete().eq("id", setId);
-    cards = cards.filter((c) => !c.saved); draw();
+    sharedCards = cards.filter((c) => !c.saved); cards = sharedCards; draw();
     toast(`Saved ${saved}${dup ? `, ${dup} already existed` : ""}${failed ? `, ${failed} failed` : ""}.`, failed ? "error" : "success", 6000);
   }
 }
