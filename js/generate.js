@@ -75,6 +75,7 @@ export async function generatePage(view) {
   $("#gs").textContent = generationPending ? "Generating… this can take up to a minute" : "";
   $("#gf").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (generationPending) return;
     const types = [...view.querySelectorAll("input[name=t]:checked")].map((x) => x.value), m = $("#gm"); m.textContent = "";
     if (!types.length) { m.textContent = "Choose at least one question type."; return; }
     const count = Number($("#cnt").value); if (!(count >= 1 && count <= 20)) { m.textContent = "Enter a number from 1 to 20."; return; }
