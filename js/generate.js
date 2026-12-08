@@ -89,10 +89,13 @@ export async function generatePage(view) {
       const selected = range();
       const selectedSecs = selected ? secs.filter((x) => selected.includes(x.id)) : secs;
       const batchCount = Math.ceil(count / 20);
-      const groups = Array.from({ length: batchCount }, (_, i) => selectedSecs.length
-        ? selectedSecs.slice(Math.floor(i * selectedSecs.length / batchCount), Math.floor((i + 1) * selectedSecs.length / batchCount))
-        : []);
-      const seen = new Set(sharedCards.map((c) => String(c.prompt || "").toLowerCase().replace(/[^\\p{L}\\p{N} ]/gu, " ").replace(/\\s+/g, " ").trim()));
+      const groups = selectedSecs.length < batchCount
+        ? Array.from({ length: batchCount }, () => selectedSecs)
+        : Array.from({ length: batchCount }, (_, i) => selectedSecs.slice(
+            Math.floor(i * selectedSecs.length / batchCount),
+            Math.floor((i + 1) * selectedSecs.length / batchCount)
+          ));
+      const seen = new Set(sharedCards.map((c) => String(c.prompt || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim()));
       let totalAdded = 0, lastUsage = null, truncated = false;
       for (let i = 0; i < batchCount; i++) {
         const target = Math.min(20, count - i * 20);
@@ -103,7 +106,7 @@ export async function generatePage(view) {
         const d = await invoke({ ...batchCtx, count: target, variation: i + 1 });
         lastUsage = d.meta.usage; truncated ||= d.meta.truncated;
         const fresh = d.questions.map(toCard).filter((c) => {
-          const k = String(c.prompt || "").toLowerCase().replace(/[^\\p{L}\\p{N} ]/gu, " ").replace(/\\s+/g, " ").trim();
+          const k = String(c.prompt || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
           if (!k || seen.has(k)) return false;
           seen.add(k); return true;
         });
