@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reviewer</title><meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<a class="skip" href="#view">Skip to content</a>
+<div class="shell" data-collapsed="false" data-open="false" data-auth="out">
+  <aside class="sidebar" aria-label="Sidebar">
+    <div class="brand"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h11a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3z"/><path d="M8 9h6M8 13h4"/></svg><span class="label">Reviewer</span></div>
+    <nav aria-label="Main"><ul class="nav">
+      <li><a href="#/"><span class="label">Dashboard</span></a></li>
+      <li><a href="#/materials"><span class="label">Materials</span></a></li>
+      <li><a href="#/generate"><span class="label">Generate</span></a></li>
+      <li><a href="#/questions"><span class="label">Question bank</span></a></li>
+      <li><a href="#/assessments"><span class="label">Assessments</span></a></li>
+      <li><a href="#/mistakes"><span class="label">Mistakes</span></a></li>
+      <li><a href="#/flashcards"><span class="label">Flashcards</span></a></li>
+      <li><a href="#/results"><span class="label">Results</span></a></li>
+      <li><a href="#/analytics"><span class="label">Analytics</span></a></li>
+      <li><a href="#/settings"><span class="label">Settings</span></a></li>
+    </ul></nav>
+    <button class="toggle" id="collapse" aria-expanded="true" aria-label="Collapse sidebar">⇔</button>
+  </aside>
+  <div class="main">
+    <header class="topbar"><button class="btn menu" id="menu" aria-label="Open menu">Menu</button><strong>Personal exam reviewer</strong><button class="btn authed-only" id="signout" style="margin-left:auto">Sign out</button></header>
+    <main id="view" tabindex="-1"></main>
+  </div>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script type="module" src="js/main.js"></script>
+</body></html>

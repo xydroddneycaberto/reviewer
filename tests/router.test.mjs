@@ -1,0 +1,26 @@
+// Route guard regression test. Copies js/ to a temp folder with Supabase stubbed, so it runs offline.
+import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import url from "node:url";
+const root = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), "..");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "reviewer-"));
+fs.cpSync(path.join(root, "js"), path.join(tmp, "js"), { recursive: true });
+fs.writeFileSync(path.join(tmp, "js/supabase-client.js"), "export const supabase=null;"); fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+const el = () => ({ dataset: {}, innerHTML: "", focus() {} }), shell = el(), view = el();
+globalThis.location = { hash: "" }; globalThis.addEventListener = () => {};
+globalThis.document = { querySelector: () => shell, querySelectorAll: () => [], getElementById: () => view };
+const { auth } = await import(url.pathToFileURL(path.join(tmp, "js/auth.js")).href), { route, navigate } = await import(url.pathToFileURL(path.join(tmp, "js/router.js")).href);
+let ok = 0, bad = 0; const t = (n, c) => { c ? ok++ : (bad++, console.log("FAIL", n)); };
+route("/", async (v) => { v.innerHTML = "DASH"; }); route("/login", async (v) => { v.innerHTML = "LOGIN"; }, "guest"); route("/reset", async (v) => { v.innerHTML = "RESET"; }, "open");
+route("/attempt", async (v, p) => { v.innerHTML = `ATT:${p.get("id")}`; });
+const go = async (hash, session) => { location.hash = hash; auth.session = session; view.innerHTML = ""; await navigate(); };
+await go("", null); t("signed-out root redirects to login", location.hash === "#/login");
+await go("#/", { u: 1 }); t("signed-in sees dashboard", view.innerHTML === "DASH" && shell.dataset.auth === "in");
+await go("#/login", { u: 1 }); t("signed-in is bounced from login", location.hash === "#/");
+await go("#/login", null); t("signed-out sees login", view.innerHTML === "LOGIN" && shell.dataset.auth === "out");
+await go("#/reset", null); t("reset page is open", view.innerHTML === "RESET");
+await go("#access_token=x&type=recovery", { u: 1 }); t("auth token hash is ignored", view.innerHTML === "DASH");
+await go("#/nope", { u: 1 }); t("unknown route shows 404", view.innerHTML.includes("Page not found"));
+await go("#/attempt?id=abc", { u: 1 }); t("query params reach the page", view.innerHTML === "ATT:abc" && shell.dataset.focus === "true");
+await go("#/", { u: 1 }); t("focus mode ends outside the exam", shell.dataset.focus === "false");
+await go("#/attempt?id=abc", null); t("signed-out exam link redirects", location.hash === "#/login");
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`${ok} passed, ${bad} failed`);
