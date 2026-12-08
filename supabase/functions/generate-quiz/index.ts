@@ -102,6 +102,7 @@ Deno.serve(async (req) => {
   for (const b of batches) {
     const res = await callOpenRouter(key, MODEL, flash ? buildCardPrompt(perBatch, b.text) : buildPrompt(perBatch, types, difficulty, b.text));
     lastStatus = res.status; lastDetail = res.detail ?? "";
+    if (res.status !== 200) console.error("OpenRouter request failed", { status: res.status, detail: lastDetail.slice(0, 500), model: MODEL });
     if (res.status === 200) model = MODEL;
     if (res.status !== 200) continue;
     const items = parseModelJson(res.text);
@@ -113,7 +114,7 @@ Deno.serve(async (req) => {
     const quota = lastStatus === 429, timeout = lastStatus === 408;
     await finish("error", { model: model || null, returned: 0, error: `status ${lastStatus}: ${lastDetail}`.slice(0, 500) });
     return json({ error: quota ? "quota_exhausted" : timeout ? "timeout" : lastStatus === 200 ? "no_valid_questions" : "ai_unavailable",
-      message: quota ? "OpenRouter's free-model limit may have been reached. Try again later; manual question creation still works." : timeout ? "The AI took too long. Try fewer questions or a smaller section range." : lastStatus === 200 ? "The AI answered, but none of its questions passed validation. Try again or narrow the range." : "The AI service is unavailable right now. Try again shortly." }, quota ? 429 : lastStatus === 200 ? 422 : 502);
+      message: quota ? "OpenRouter's free-model limit may have been reached. Try again later; manual question creation still works." : timeout ? "The AI took too long. Try fewer questions or a smaller section range." : lastStatus === 200 ? "The AI answered, but none of its questions passed validation. Try again or narrow the range." : `OpenRouter request failed (HTTP ${lastStatus}). ${lastDetail || "No additional provider details were returned."}` }, quota ? 429 : lastStatus === 200 ? 422 : 502);
   }
   const final = good.slice(0, count);
   await finish("ok", { model, returned: final.length });
