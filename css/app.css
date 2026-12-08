@@ -23,7 +23,7 @@ p{max-width:68ch}
 .main{min-width:0;display:flex;flex-direction:column}
 .topbar{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s5);border-bottom:1px solid var(--line);background:var(--paper)}
 .topbar .menu{display:none}
-#view{padding:var(--s5);max-width:64rem;width:100%}
+#view{padding:var(--s5);max-width:64rem;width:100%;margin-inline:auto}#view:focus{outline:none}
 .panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--r-md);padding:var(--s5);margin-bottom:var(--s4)}
 .status{display:grid;gap:var(--s2);list-style:none;padding:0;margin:0}
 .status li{display:flex;gap:var(--s3);align-items:baseline}
