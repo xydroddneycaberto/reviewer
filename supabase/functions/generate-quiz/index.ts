@@ -20,7 +20,7 @@ async function callGemini(key: string, model: string, prompt: string) {
       let detail = "";
       try {
         const parsed = JSON.parse(raw);
-        detail = String(parsed?.error?.status ?? parsed?.error?.message ?? "");
+        detail = `${String(parsed?.error?.status ?? "")}: ${String(parsed?.error?.message ?? "")}`.slice(0, 500);
       } catch { detail = raw.slice(0, 300); }
       return { status: r.status, text: "", detail: detail.slice(0, 500) };
     }
