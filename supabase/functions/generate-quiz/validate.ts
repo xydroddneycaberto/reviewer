@@ -7,7 +7,10 @@ const s = (v: any) => (typeof v === "string" ? v.trim() : "");
 export function validateQuestion(q: any, ctx: { types: string[]; refs: Set<string>; sourceText: string }): string | null {
   if (!q || typeof q !== "object") return "not an object";
   if (!ctx.types.includes(q.type)) return "type not requested";
-  const prompt = s(q.prompt), ref = s(q.source_ref), answer = s(q.answer);
+  const prompt = s(q.prompt);
+  const rawRef = s(q.source_ref).replace(/^\[|\]$/g, "").trim();
+  const ref = ctx.refs.has(rawRef) ? rawRef : (ctx.refs.size === 1 ? [...ctx.refs][0] : rawRef);
+  let answer = s(q.answer);
   if (prompt.length < 10 || prompt.length > 600) return "prompt length";
   if (s(q.explanation).length < 10) return "missing explanation";
   if (!ctx.refs.has(ref)) return "unknown source reference";
@@ -15,15 +18,21 @@ export function validateQuestion(q: any, ctx: { types: string[]; refs: Set<strin
     case "multiple_choice": {
       const c = Array.isArray(q.choices) ? q.choices.map(s) : [];
       if (c.length < 3 || c.length > 5 || c.some((x: string) => !x) || new Set(c.map(norm)).size !== c.length) return "bad choices";
-      if (!c.includes(answer)) return "answer not in choices";
+      const letter = answer.match(/^\s*([A-E])(?:[.)]?)\s*$/i);
+      if (letter) answer = c[letter[1].toUpperCase().charCodeAt(0) - 65] ?? answer;
+      const matched = c.find((choice: string) => norm(choice) === norm(answer));
+      if (!matched) return "answer not in choices";
+      answer = matched;
       break;
     }
     case "true_false":
-      if (answer !== "True" && answer !== "False") return "bad true/false answer";
+      if (/^true$/i.test(answer)) answer = "True";
+      else if (/^false$/i.test(answer)) answer = "False";
+      else return "bad true/false answer";
       break;
     case "identification": case "fill_blank": case "short_answer":
       if (!answer || answer.length > 200) return "bad answer";
-      if (q.type === "fill_blank" && !prompt.includes("____")) return "missing blank";
+      if (q.type === "fill_blank" && !/_{3,}/.test(prompt)) return "missing blank";
       if (q.type !== "short_answer" && !norm(ctx.sourceText).includes(norm(answer))) return "answer not found in material";
       break;
     case "matching": {
@@ -35,9 +44,9 @@ export function validateQuestion(q: any, ctx: { types: string[]; refs: Set<strin
   }
   return null;
 }
-export function cleanQuestion(q: any, fallbackDifficulty: string) {
+export function cleanQuestion(q: any, fallbackDifficulty: string, refs?: Set<string>) {
   const d = s(q.difficulty).toLowerCase();
-  const out: any = { type: q.type, prompt: s(q.prompt), explanation: s(q.explanation), source_ref: s(q.source_ref), difficulty: DIFFS.includes(d) ? d : fallbackDifficulty, answer: s(q.answer) };
+  const out: any = { type: q.type, prompt: s(q.prompt), explanation: s(q.explanation), source_ref: (refs?.has(s(q.source_ref).replace(/^\[|\]$/g, "").trim()) ? s(q.source_ref).replace(/^\[|\]$/g, "").trim() : (refs?.size === 1 ? [...refs][0] : s(q.source_ref))), difficulty: DIFFS.includes(d) ? d : fallbackDifficulty, answer: s(q.answer) };
   if (q.type === "multiple_choice") out.choices = q.choices.map(s);
   if (q.type === "matching") out.pairs = q.pairs.map((x: any) => ({ left: s(x.left), right: s(x.right) }));
   return out;
