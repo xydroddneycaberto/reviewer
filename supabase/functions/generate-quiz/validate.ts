@@ -46,7 +46,16 @@ export function validateQuestion(q: any, ctx: { types: string[]; refs: Set<strin
 }
 export function cleanQuestion(q: any, fallbackDifficulty: string, refs?: Set<string>) {
   const d = s(q.difficulty).toLowerCase();
-  const out: any = { type: q.type, prompt: s(q.prompt), explanation: s(q.explanation), source_ref: (refs?.has(s(q.source_ref).replace(/^\[|\]$/g, "").trim()) ? s(q.source_ref).replace(/^\[|\]$/g, "").trim() : (refs?.size === 1 ? [...refs][0] : s(q.source_ref))), difficulty: DIFFS.includes(d) ? d : fallbackDifficulty, answer: s(q.answer) };
+  let answer = s(q.answer);
+  if (q.type === "multiple_choice" && Array.isArray(q.choices)) {
+    const letter = answer.match(/^\\s*([A-E])(?:[.)]?)\\s*$/i);
+    if (letter) answer = s(q.choices[letter[1].toUpperCase().charCodeAt(0) - 65]) || answer;
+    answer = q.choices.map(s).find((choice: string) => norm(choice) === norm(answer)) ?? answer;
+  }
+  if (q.type === "true_false") answer = /^true$/i.test(answer) ? "True" : /^false$/i.test(answer) ? "False" : answer;
+  const rawRef = s(q.source_ref).replace(/^\\[|\\]$/g, "").trim();
+  const sourceRef = refs?.has(rawRef) ? rawRef : (refs?.size === 1 ? [...refs][0] : rawRef);
+  const out: any = { type: q.type, prompt: s(q.prompt), explanation: s(q.explanation), source_ref: sourceRef, difficulty: DIFFS.includes(d) ? d : fallbackDifficulty, answer };
   if (q.type === "multiple_choice") out.choices = q.choices.map(s);
   if (q.type === "matching") out.pairs = q.pairs.map((x: any) => ({ left: s(x.left), right: s(x.right) }));
   return out;
