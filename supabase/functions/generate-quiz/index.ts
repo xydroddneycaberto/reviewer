@@ -23,8 +23,13 @@ async function callOpenRouter(key: string, model: string, prompt: string) {
       return { status: r.status, text: "", detail: detail.slice(0, 500) };
     }
     const j = await r.json();
-    const content = j?.choices?.[0]?.message?.content;
-    return { status: 200, text: typeof content === "string" ? content : "", detail: "" };
+    const message = j?.choices?.[0]?.message;
+    const content = message?.content;
+    // Some OpenRouter models return content as an array of typed text blocks.
+    const text = typeof content === "string" ? content
+      : Array.isArray(content) ? content.map((part: any) => typeof part === "string" ? part : typeof part?.text === "string" ? part.text : "").filter(Boolean).join("\\n")
+      : typeof message?.reasoning === "string" ? message.reasoning : "";
+    return { status: 200, text, detail: text ? "" : "Provider returned an empty or unsupported message format." };
   } catch (e) {
     return { status: (e as Error).name === "AbortError" ? 408 : 0, text: "", detail: (e as Error).message.slice(0, 300) };
   } finally { clearTimeout(t); }
