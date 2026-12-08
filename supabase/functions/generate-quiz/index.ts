@@ -1,19 +1,19 @@
-// Supabase Edge Function: authenticated, rate-limited, validated question generation with Gemini (free tier only).
+// Supabase Edge Function: authenticated, rate-limited, validated question generation with OpenRouter's free-model router.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { TYPES, DIFFS, validateQuestion, cleanQuestion, validateCard, cleanCard, parseModelJson, dedupe } from "./validate.ts";
 
 const cors = { "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") ?? "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
-// Groq model configuration. The model is selected independently from the API key.
-const MODEL = Deno.env.get("GROQ_MODEL") ?? "openai/gpt-oss-20b";
+// OpenRouter's free router selects an available free chat model automatically.
+const MODEL = Deno.env.get("OPENROUTER_MODEL") ?? "openrouter/free";
 const DAILY_LIMIT = Number(Deno.env.get("AI_DAILY_LIMIT") ?? 25), MIN_GAP_MS = 5000, MAX_CHARS = 24000, MAX_BATCHES = 3, TIMEOUT_MS = 40000;
 
-async function callGroq(key: string, model: string, prompt: string) {
+async function callOpenRouter(key: string, model: string, prompt: string) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
-    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST", signal: ctl.signal,
-      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key, "HTTP-Referer": "https://mika.reviewer-a5d.workers.dev", "X-Title": "Mika AI Reviewer" },
       body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.3, max_completion_tokens: 8192 }),
     });
     if (!r.ok) {
@@ -48,8 +48,8 @@ ${material}`;
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method_not_allowed", message: "Use POST." }, 405);
-  const key = Deno.env.get("GROQ_API_KEY");
-  if (!key) return json({ error: "not_configured", message: "The Groq API key is not set on the server yet." }, 500);
+  const key = Deno.env.get("OPENROUTER_API_KEY");
+  if (!key) return json({ error: "not_configured", message: "The OpenRouter API key is not set on the server yet." }, 500);
   const url = Deno.env.get("SUPABASE_URL")!;
   // Support both legacy JWT-based keys and the newer named API-key environment variables.
   const readKey = (legacyName: string, collectionName: string) => {
@@ -100,7 +100,7 @@ Deno.serve(async (req) => {
   const target = Math.ceil(count * 1.25), perBatch = Math.ceil(target / batches.length);
   let model = "", lastStatus = 0, lastDetail = ""; const seen = new Set<string>(); let good: any[] = []; let rejected = 0;
   for (const b of batches) {
-    const res = await callGroq(key, MODEL, flash ? buildCardPrompt(perBatch, b.text) : buildPrompt(perBatch, types, difficulty, b.text));
+    const res = await callOpenRouter(key, MODEL, flash ? buildCardPrompt(perBatch, b.text) : buildPrompt(perBatch, types, difficulty, b.text));
     lastStatus = res.status; lastDetail = res.detail ?? "";
     if (res.status === 200) model = MODEL;
     if (res.status !== 200) continue;
@@ -113,7 +113,7 @@ Deno.serve(async (req) => {
     const quota = lastStatus === 429, timeout = lastStatus === 408;
     await finish("error", { model: model || null, returned: 0, error: `status ${lastStatus}: ${lastDetail}`.slice(0, 500) });
     return json({ error: quota ? "quota_exhausted" : timeout ? "timeout" : lastStatus === 200 ? "no_valid_questions" : "ai_unavailable",
-      message: quota ? "Groq's free API limit may have been reached. Try again later; manual question creation still works." : timeout ? "The AI took too long. Try fewer questions or a smaller section range." : lastStatus === 200 ? "The AI answered, but none of its questions passed validation. Try again or narrow the range." : "The AI service is unavailable right now. Try again shortly." }, quota ? 429 : lastStatus === 200 ? 422 : 502);
+      message: quota ? "OpenRouter's free-model limit may have been reached. Try again later; manual question creation still works." : timeout ? "The AI took too long. Try fewer questions or a smaller section range." : lastStatus === 200 ? "The AI answered, but none of its questions passed validation. Try again or narrow the range." : "The AI service is unavailable right now. Try again shortly." }, quota ? 429 : lastStatus === 200 ? 422 : 502);
   }
   const final = good.slice(0, count);
   await finish("ok", { model, returned: final.length });
